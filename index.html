@@ -76,6 +76,25 @@ input[type=checkbox]{accent-color:#c1121f;cursor:pointer}
 .notice-extra{margin:2px 0 10px 30px}
 .notice-extra input:disabled,.notice-extra select:disabled{opacity:.4;cursor:not-allowed}
 .embedded .hdr h1,.embedded .hdr p{display:none}
+#liveTabBtn{display:none}
+.embedded #liveTabBtn{display:inline-block}
+.ls-wrap{display:flex;gap:14px;padding:14px;max-width:1280px;margin:0 auto;align-items:flex-start}
+.ls-col{flex:1;min-width:0}
+@media(max-width:900px){.ls-wrap{flex-direction:column}.ls-col{width:100%}}
+.ls-meta{font-size:13px;color:#566070;margin:-4px 0 10px}
+.ls-stale{background:#fff4e0;border:1px solid #e8a020;color:#7a4a00;border-radius:6px;padding:8px 11px;font-size:13.5px;margin-bottom:10px}
+.ls-table{width:100%;border-collapse:collapse;background:#ffffff;border:1px solid #b6bdc9;border-radius:6px;font-size:14.5px}
+.ls-table th{text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#566070;padding:7px 9px;border-bottom:1px solid #b6bdc9;background:#f5f6f8}
+.ls-table td{padding:7px 9px;border-bottom:1px solid #e3e6eb;color:#111827;vertical-align:top}
+.ls-table tr:last-child td{border-bottom:none}
+.ls-table td:nth-child(4){white-space:nowrap}
+.ls-table tr.off td{color:#7b8494}
+.ls-table tr.gone td{color:#7b8494;text-decoration:line-through}
+.ls-pill{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.ls-pill.on{background:#e1f9ec;color:#1b7e43}
+.ls-pill.off{background:#eef0f3;color:#566070}
+.ls-pill.gone{background:#fde2e2;color:#7a0000}
+.ls-empty{background:#ffffff;border:1px dashed #b6bdc9;border-radius:6px;padding:16px;color:#566070;font-size:14.5px}
 .embedded .hdr{padding:6px 24px}
 </style>
 <script>
@@ -93,13 +112,35 @@ if (window.self !== window.top) document.documentElement.classList.add("embedded
 </div>
 <datalist id="techNames"></datalist>
 <div class="tabs">
-  <button class="tab-btn active" onclick="switchTab('schedule',this)">Schedule</button>
+  <button class="tab-btn" id="liveTabBtn" onclick="switchTab('live',this)">Live Schedule</button>
+  <button class="tab-btn active" id="scheduleTabBtn" onclick="switchTab('schedule',this)">Compose Schedule</button>
   <button class="tab-btn" onclick="switchTab('avail',this)">Availability Update</button>
   <button class="tab-btn" onclick="switchTab('mgmt',this)">Management Notice</button>
   <button class="tab-btn" onclick="switchTab('bonus',this)">Bonus Impact</button>
   <button class="tab-btn" onclick="switchTab('settings',this)">Settings</button>
   <button class="tab-btn" id="outboxTabBtn" onclick="switchTab('outbox',this)" style="display:none;color:#9a5b00">Outbox (0)</button>
 </div>
+<!-- ─────────── Live Schedule tab (only inside the AutoNav window) ─────────── -->
+<div id="liveTab" style="display:none">
+<div class="ls-wrap">
+  <div class="ls-col">
+    <div class="card">
+      <div class="ct">Live Schedule</div>
+      <div class="ls-meta" id="lsLiveMeta">Waiting for AutoNav&hellip;</div>
+      <div id="lsStale" class="ls-stale" style="display:none">AutoNav has not updated the schedule in the last few minutes. This may be out of date.</div>
+      <div id="lsLive"><div class="ls-empty">Waiting for AutoNav&hellip;</div></div>
+    </div>
+  </div>
+  <div class="ls-col">
+    <div class="card">
+      <div class="ct">Next Schedule</div>
+      <div class="ls-meta" id="lsNextMeta"></div>
+      <div id="lsNext"><div class="ls-empty">Waiting for AutoNav&hellip;</div></div>
+    </div>
+  </div>
+</div>
+</div><!-- /liveTab -->
+
 <div id="scheduleTab">
 <div class="wrap">
 <div class="form">
@@ -866,18 +907,126 @@ document.addEventListener('keydown', e => {
   else if (i === all.length - 1) openGmail();
 });
 
+// ── Live Schedule tab ────────────────────────────────────────────────────────
+// Only inside the AutoNav window.  This page is hosted on its own address and
+// cannot read AutoNav's server, so the AutoNav window sends the schedule in
+// with postMessage (about every 30 s, and when asked).  Display only: the text
+// is placed with textContent, never as HTML.
+const LS_EMBEDDED = window.self !== window.top;
+const LS_ROLE = {
+  navigator: 'Navigator', rs: 'Road Service', jss: 'Jump Start Specialist',
+  battery_tech: 'Battery Tech', battery_installer: 'Battery Installer',
+  locksmith: 'Locksmith', backup_manager: 'Backup Manager', director: 'Director',
+};
+const LS_ORDER = ['navigator','backup_manager','rs','jss','battery_tech','battery_installer','locksmith'];
+
+function lsTime(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  if (isNaN(h)) return hhmm;
+  const ap = h < 12 ? 'AM' : 'PM';
+  const h12 = (h % 12) || 12;
+  return h12 + ':' + String(m || 0).padStart(2, '0') + ' ' + ap;
+}
+function lsShift(r) {
+  if (!r.shift_start && !r.shift_end) return '';
+  return lsTime(r.shift_start) + ' \u2013 ' + lsTime(r.shift_end);
+}
+function lsSort(rows) {
+  const rank = r => { const i = LS_ORDER.indexOf(r.role); return i < 0 ? 99 : i; };
+  return rows.slice().sort((a, b) =>
+    rank(a) - rank(b) || String(a.shift_start || '').localeCompare(String(b.shift_start || ''))
+      || String(a.name).localeCompare(String(b.name)));
+}
+function lsEmpty(text) {
+  const d = document.createElement('div');
+  d.className = 'ls-empty';
+  d.textContent = text;
+  return d;
+}
+function lsTable(rows, withStatus) {
+  const t = document.createElement('table');
+  t.className = 'ls-table';
+  const head = ['Name', 'Role', 'Area', 'Shift'];
+  if (withStatus) head.push('Status');
+  const hr = t.createTHead().insertRow();
+  head.forEach(h => { const th = document.createElement('th'); th.textContent = h; hr.appendChild(th); });
+  const tb = t.createTBody();
+  lsSort(rows).forEach(r => {
+    const tr = tb.insertRow();
+    let status = null;
+    if (withStatus) {
+      if (r.active === false) { tr.className = 'gone'; status = ['gone', 'Off today']; }
+      else if (r.on_shift) status = ['on', 'On shift'];
+      else { tr.className = 'off'; status = ['off', 'Not on now']; }
+    }
+    let role = LS_ROLE[r.role] || r.role || '';
+    if (r.is_backup_manager && r.role !== 'backup_manager') role += ' (Backup Mgr)';
+    [r.name || '', role, r.territory || '', lsShift(r)].forEach(v => {
+      tr.insertCell().textContent = v;
+    });
+    if (status) {
+      const s = document.createElement('span');
+      s.className = 'ls-pill ' + status[0];
+      s.textContent = status[1];
+      tr.insertCell().appendChild(s);
+    }
+  });
+  return t;
+}
+function lsStartOf(rows) {
+  const starts = rows.map(r => r.shift_start).filter(Boolean).sort();
+  return starts.length ? starts[0] : null;
+}
+function renderLiveSchedule(d) {
+  const live = Array.isArray(d.live) ? d.live : [];
+  const liveBox = document.getElementById('lsLive');
+  liveBox.replaceChildren(live.length ? lsTable(live, true) : lsEmpty('AutoNav has no schedule loaded.'));
+  const on = live.filter(r => r.on_shift && r.active !== false).length;
+  document.getElementById('lsLiveMeta').textContent =
+    on + ' on shift now' + (d.clock ? ' \u00b7 AutoNav clock ' + lsTime(d.clock) : '');
+  document.getElementById('lsStale').style.display = d.stale ? '' : 'none';
+
+  const nextBox = document.getElementById('lsNext');
+  const meta = document.getElementById('lsNextMeta');
+  if (Array.isArray(d.next) && d.next.length) {
+    const st = lsStartOf(d.next);
+    meta.textContent = 'Came in. Takes over' + (st ? ' at ' + lsTime(st) : ' when its shift starts') + '.';
+    nextBox.replaceChildren(lsTable(d.next, false));
+  } else if (d.next_known === false) {
+    meta.textContent = '';
+    nextBox.replaceChildren(lsEmpty('AutoNav is not reporting the next schedule yet (it needs the latest update on the box that is running).'));
+  } else {
+    meta.textContent = '';
+    nextBox.replaceChildren(lsEmpty('The next schedule has not come in yet.'));
+  }
+}
+function requestLiveSchedule() {
+  if (!LS_EMBEDDED) return;
+  try { window.parent.postMessage({ type: 'autonav-live-schedule-request' }, '*'); } catch (e) {}
+}
+window.addEventListener('message', ev => {
+  if (!LS_EMBEDDED || ev.source !== window.parent) return;
+  const m = ev.data;
+  if (m && m.type === 'autonav-live-schedule' && m.data && typeof m.data === 'object') {
+    renderLiveSchedule(m.data);
+  }
+});
+
 // ── Availability Update tab ──────────────────────────────────────────────────
 let availType = 'avail';
 
 function switchTab(tab, btn) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
+  document.getElementById('liveTab').style.display     = tab === 'live'     ? '' : 'none';
   document.getElementById('scheduleTab').style.display = tab === 'schedule' ? '' : 'none';
   document.getElementById('availTab').style.display    = tab === 'avail'    ? '' : 'none';
   document.getElementById('mgmtTab').style.display      = tab === 'mgmt'     ? '' : 'none';
   document.getElementById('bonusTab').style.display     = tab === 'bonus'    ? '' : 'none';
   document.getElementById('settingsTab').style.display = tab === 'settings' ? '' : 'none';
   document.getElementById('outboxTab').style.display   = tab === 'outbox'   ? '' : 'none';
+  if (tab === 'live')     requestLiveSchedule();
   if (tab === 'avail')    updAvail();
   if (tab === 'mgmt')     updMgmt();
   if (tab === 'bonus')    updBonus();
@@ -1831,7 +1980,7 @@ function updateOutboxTab() {
     btn.style.display = 'none';
     // If user is currently on Outbox and it just emptied, switch back to Schedule.
     if (document.getElementById('outboxTab').style.display !== 'none') {
-      switchTab('schedule', document.querySelector('.tab-btn'));
+      switchTab('schedule', document.getElementById('scheduleTabBtn'));
     }
   }
 }
@@ -1990,6 +2139,8 @@ if ('serviceWorker' in navigator) {
   updateRosterBanner();
   updateOutboxTab();
   if (url) refreshFromSheet();
+  // Inside the AutoNav window the Schedule section opens on Live Schedule.
+  if (LS_EMBEDDED) switchTab('live', document.getElementById('liveTabBtn'));
 })();
 window.addEventListener('load', () => window.scrollTo(0, 0));
 </script>
