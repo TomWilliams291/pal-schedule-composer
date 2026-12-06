@@ -862,6 +862,8 @@ function openGmail() {
     showEmptyAlert('Schedule', 'No tech names entered. Add at least one tech to the roster before sending.');
     return;
   }
+  const ambiguous = collectAmbiguous(scheduleTechInputs());
+  if (ambiguous.length) { showAmbiguousAlert(ambiguous, 'Schedule'); return; }
   const unknowns = collectUnknowns(scheduleTechInputs());
   if (unknowns.length) { showUnknownsAlert(unknowns, 'Schedule'); return; }
   showReview();
@@ -1196,6 +1198,8 @@ function openAvailGmail() {
     if (availType === 'avail') document.getElementById('avTech').focus();
     return;
   }
+  const ambiguous = collectAmbiguous(inputs);
+  if (ambiguous.length) { showAmbiguousAlert(ambiguous, kindLabel); return; }
   const unknowns = collectUnknowns(inputs);
   if (unknowns.length) { showUnknownsAlert(unknowns, kindLabel); return; }
   // Add Tech: a bounded mid-shift add needs a start, an end (hard stop), and —
@@ -1765,7 +1769,7 @@ function parseCsv(text) {
 function syncDatalist() {
   const dl = document.getElementById('techNames');
   dl.innerHTML = '';
-  const seen = new Set();
+  const seen = new Set(Object.keys(sharedFirstNames()));  // never offer bare "Kevin" when two Kevins
   for (const t of roster) {
     if (!seen.has(t.name.toLowerCase())) {
       seen.add(t.name.toLowerCase());
@@ -1839,21 +1843,69 @@ function isKnownName(name) {
   return false;
 }
 
-// Resolve a typed name (canonical or alias) to the canonical first-name
-// used in email bullets ("Aleidy Ortiz" -> "Aleidy"). Falls back to the
-// typed value when no roster match is found, so unknown names still appear
-// as the user typed them (validation catches those separately).
+// Resolve a typed name (canonical or alias) to the tech's FULL canonical
+// name used in email lines ("Aleidy" -> "Aleidy Ortiz").  Full names, so two
+// techs who share a first name (Kevin Vargas / Kevin King, Dec 2026) can never
+// be confused by AutoNav.  Falls back to the typed value when no roster match
+// is found, so unknown names still appear as the user typed them (validation
+// catches those separately).
 function canonicalDisplayName(typed) {
   const raw = (typed || '').trim();
   if (!raw || !roster.length) return raw;
+  if (ambiguousFor(raw).length) return raw;
   const nl = raw.toLowerCase();
   for (const t of roster) {
-    if (t.name.toLowerCase() === nl) return t.name.split(/\s+/)[0];
+    if (t.name.toLowerCase() === nl) return t.name;
     for (const a of (t.aliases || [])) {
-      if (a.toLowerCase() === nl) return t.name.split(/\s+/)[0];
+      if (a.toLowerCase() === nl) return t.name;
     }
   }
   return raw;
+}
+
+// First names that two or more techs on the Sheet share: {"kevin": ["Kevin
+// Vargas", "Kevin King"]}.  A bare first name like that names nobody.
+function sharedFirstNames() {
+  const by = {};
+  for (const t of roster) {
+    const f = (t.name || '').trim().split(/\s+/)[0].toLowerCase();
+    if (f) (by[f] = by[f] || []).push(t.name);
+  }
+  const out = {};
+  for (const f in by) if (by[f].length > 1) out[f] = by[f];
+  return out;
+}
+
+// The techs a typed bare first name could mean, when it is shared; else [].
+function ambiguousFor(typed) {
+  const nl = (typed || '').trim().toLowerCase();
+  if (!nl || /\s/.test(nl)) return [];
+  return sharedFirstNames()[nl] || [];
+}
+
+function collectAmbiguous(inputs) {
+  const seen = new Set();
+  const out = [];
+  for (const inp of inputs) {
+    const v = (inp.value || '').trim();
+    const who = ambiguousFor(v);
+    if (!who.length || seen.has(v.toLowerCase())) continue;
+    seen.add(v.toLowerCase());
+    out.push({typed: v, who});
+  }
+  return out;
+}
+
+function showAmbiguousAlert(amb, kind) {
+  alert([
+    `CANNOT SEND — ${amb.length === 1 ? 'a tech name matches' : 'tech names match'} more than one tech:`,
+    '',
+    ...amb.map(a => `   •  "${a.typed}" could be ${a.who.join(' or ')}`),
+    '',
+    'Type the full name (autocomplete offers it), then send again.',
+    '',
+    `The ${kind} email was NOT opened. Nothing has been sent.`,
+  ].join('\n'));
 }
 
 function collectUnknowns(inputs) {
