@@ -1395,12 +1395,14 @@ function syncNoticeTechSelects() {
     const cur = sel.value;
     sel.innerHTML = '<option value="">— select tech —</option>';
     const seen = new Set();
-    for (const t of roster) {
-      const key = t.name.toLowerCase();
+    const names = roster.map(t => (t.name || '').trim()).filter(Boolean)
+      .sort((a, b) => a.localeCompare(b));   // full names, alphabetical
+    for (const n of names) {
+      const key = n.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       const o = document.createElement('option');
-      o.value = t.name; o.textContent = t.name;
+      o.value = n; o.textContent = n;
       sel.appendChild(o);
     }
     if (cur) sel.value = cur;
@@ -1764,28 +1766,22 @@ function parseCsv(text) {
 }
 
 // Populate the <datalist> so every tech-name <input list="techNames"> gets
-// autocomplete.  Includes both canonical names and aliases so Tom can type
-// what feels natural and still pass validation.
+// autocomplete.  Offers each tech's FULL Sheet name only -- never a nickname
+// or bare first name -- since every email now carries full names (Dec 2026,
+// two Kevins).  A nickname typed by hand is still accepted and written out
+// as the full name.  Alphabetical, like the notice pickers.
 function syncDatalist() {
   const dl = document.getElementById('techNames');
   dl.innerHTML = '';
-  const seen = new Set(Object.keys(sharedFirstNames()));  // never offer bare "Kevin" when two Kevins
-  for (const t of roster) {
-    if (!seen.has(t.name.toLowerCase())) {
-      seen.add(t.name.toLowerCase());
-      const opt = document.createElement('option');
-      opt.value = t.name;
-      dl.appendChild(opt);
-    }
-    for (const a of (t.aliases || [])) {
-      const al = a.toLowerCase();
-      if (!seen.has(al)) {
-        seen.add(al);
-        const opt = document.createElement('option');
-        opt.value = a;
-        dl.appendChild(opt);
-      }
-    }
+  const seen = new Set();
+  const names = roster.map(t => (t.name || '').trim()).filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  for (const n of names) {
+    if (seen.has(n.toLowerCase())) continue;
+    seen.add(n.toLowerCase());
+    const opt = document.createElement('option');
+    opt.value = n;
+    dl.appendChild(opt);
   }
   syncNoticeTechSelects();
 }
