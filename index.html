@@ -999,7 +999,7 @@ function lsTable(rows, withStatus) {
     const tr = tb.insertRow();
     let status = null;
     if (withStatus) {
-      if (r.active === false) { tr.className = 'gone'; status = ['gone', 'Off today']; }
+      if (r.active === false) { tr.className = 'gone'; status = ['gone', 'Marked out']; }
       else if (r.on_shift) status = ['on', 'On shift'];
       else { tr.className = 'off'; status = ['off', 'Not on now']; }
     }
