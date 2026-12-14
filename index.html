@@ -117,7 +117,6 @@ input[type=checkbox]{accent-color:#c1121f;cursor:pointer}
 .sh-num b{display:block;font-size:22px;line-height:1.15;color:#111827}
 .sh-num span{font-size:12.5px;color:#566070}
 .sh-note{display:block;font-size:12.5px;color:#7a4a00}
-.sh-new{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;padding:1px 7px;border-radius:10px;background:#fff4e0;color:#7a4a00;white-space:nowrap}
 .ls-table tr.gone td .sh-note{color:#7a0000;display:inline-block;text-decoration:none}
 </style>
 <script>
@@ -1228,7 +1227,6 @@ function shTable(rows) {
     if (r.worked === 'no') tr.className = 'gone';
     const name = tr.insertCell();
     name.textContent = r.name || '';
-    if (r.on_today === false) name.append(shEl('span', 'sh-new', 'Not on today'));
     if (r.note) { name.append(document.createElement('br'), shEl('span', 'sh-note', r.note)); }
     let role = LS_ROLE[r.role] || r.role || '';
     if (r.is_navigator && r.role !== 'navigator') role = 'Navigator, ' + role;
