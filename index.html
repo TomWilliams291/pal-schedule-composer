@@ -96,6 +96,29 @@ input[type=checkbox]{accent-color:#c1121f;cursor:pointer}
 .ls-pill.gone{background:#fde2e2;color:#7a0000}
 .ls-empty{background:#ffffff;border:1px dashed #b6bdc9;border-radius:6px;padding:16px;color:#566070;font-size:14.5px}
 .embedded .hdr{padding:6px 24px}
+.sh{max-width:1280px;margin:0 auto;padding:0 14px 24px}
+.sh-open{padding:10px 18px;background:#ffffff;color:#c1121f;border:1px solid #c1121f;border-radius:6px;font:700 14.5px 'Segoe UI',Tahoma,sans-serif;cursor:pointer}
+.sh-open:hover{background:#fdf0f1}
+.sh-panel{margin-top:10px}
+.sh-line{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:10px;font-size:14px;color:#374151}
+.sh-line .lbl{min-width:96px}
+.sh-line select,.sh-line input[type=date]{width:auto;background:#ffffff;border:1px solid #b6bdc9;border-radius:4px;color:#111827;padding:6px 9px;font:14.5px 'Segoe UI',Tahoma,sans-serif}
+.sh-chip{padding:6px 12px;background:#ffffff;border:1px solid #b6bdc9;border-radius:16px;color:#374151;font:600 13.5px 'Segoe UI',Tahoma,sans-serif;cursor:pointer}
+.sh-chip:hover{border-color:#566070}
+.sh-chip.on{background:#1f2937;border-color:#1f2937;color:#ffffff}
+.sh-msg{font-size:14px;color:#566070;min-height:20px;margin-bottom:8px}
+.sh-msg.err{color:#a00f1a;font-weight:600}
+.sh-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:12px;align-items:start}
+.sh-cards .card{margin:0}
+.sh-title{font-size:16px;font-weight:700;color:#111827;margin-bottom:9px}
+.sh-title span{font-weight:400;color:#566070}
+.sh-nums{display:flex;gap:8px;margin-bottom:10px}
+.sh-num{flex:1;background:#ffffff;border:1px solid #b6bdc9;border-radius:6px;padding:8px 10px}
+.sh-num b{display:block;font-size:22px;line-height:1.15;color:#111827}
+.sh-num span{font-size:12.5px;color:#566070}
+.sh-note{display:block;font-size:12.5px;color:#7a4a00}
+.sh-new{display:inline-block;margin-left:6px;font-size:12px;font-weight:700;padding:1px 7px;border-radius:10px;background:#fff4e0;color:#7a4a00;white-space:nowrap}
+.ls-table tr.gone td .sh-note{color:#7a0000;display:inline-block;text-decoration:none}
 </style>
 <script>
 /* Inside the AutoNav window the tab bar already names this tool. */
@@ -137,6 +160,25 @@ if (window.self !== window.top) document.documentElement.classList.add("embedded
       <div class="ls-meta" id="lsNextMeta"></div>
       <div id="lsNext"><div class="ls-empty">Waiting for AutoNav&hellip;</div></div>
     </div>
+  </div>
+</div>
+<div class="sh" id="shWrap" style="display:none">
+  <button class="sh-open" id="shOpen" onclick="shToggle()">Schedule History</button>
+  <div class="card sh-panel" id="shPanel" style="display:none">
+    <div class="ct">Schedule History</div>
+    <div class="sh-line"><span class="lbl">Days</span><span class="sh-line" id="shChips" style="margin:0"></span></div>
+    <div class="sh-line"><span class="lbl">Another date</span>
+      <input type="date" id="shDate" aria-label="Another date" onchange="shAddDate(this)"></div>
+    <div class="sh-line"><span class="lbl">Same weekday</span>Last
+      <select id="shCount" aria-label="How many"><option>2</option><option selected>4</option><option>6</option><option>8</option></select>
+      <select id="shWeekday" aria-label="Weekday"></select>
+      <button class="sh-chip" onclick="shWeekdays()">Show</button></div>
+    <div class="sh-line"><span class="lbl">Shift</span>
+      <button class="sh-chip" data-shift="day" onclick="shShift('day')">Day</button>
+      <button class="sh-chip" data-shift="night" onclick="shShift('night')">Night</button>
+      <button class="sh-chip" data-shift="both" onclick="shShift('both')">Both</button></div>
+    <div class="sh-msg" id="shMsg"></div>
+    <div class="sh-cards" id="shCards"></div>
   </div>
 </div>
 </div><!-- /liveTab -->
@@ -1012,8 +1054,189 @@ window.addEventListener('message', ev => {
   const m = ev.data;
   if (m && m.type === 'autonav-live-schedule' && m.data && typeof m.data === 'object') {
     renderLiveSchedule(m.data);
+    // Only an AutoNav window that can answer history requests says so.
+    if (m.history) document.getElementById('shWrap').style.display = '';
   }
+  if (m && m.type === 'autonav-schedule-history' && m.id === shReqId) shAnswer(m.data || {});
 });
+
+// ── Schedule History (below the live schedule) ───────────────────────────────
+// Past shifts: who was on, and how the shift went.  Read-only.  The AutoNav
+// window fetches the data, the same way it feeds the live schedule.
+const SH_MAX = 8, SH_FIRST = '2026-04-28';
+const SH_DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+let shPicked = [], shShiftSel = 'day', shReqId = 0, shTimer = null;
+
+function shIso(d) {
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function shDay(iso) { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); }
+// Until 7 AM it is still last night's shift, so "today" is the day before.
+function shBack(n) {
+  const now = new Date(Date.now() - 7 * 3600 * 1000);
+  return shIso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - n));
+}
+function shLabel(iso) {
+  if (iso === shBack(0)) return 'Today';
+  if (iso === shBack(1)) return 'Yesterday';
+  const d = shDay(iso);
+  return SH_DAYS[d.getDay()].slice(0, 3) + ' ' + (d.getMonth() + 1) + '/' + d.getDate();
+}
+function shMsg(text, err) {
+  const el = document.getElementById('shMsg');
+  el.textContent = text;
+  el.classList.toggle('err', !!err);
+}
+function shToggle() {
+  const panel = document.getElementById('shPanel');
+  const open = panel.style.display === 'none';
+  panel.style.display = open ? '' : 'none';
+  document.getElementById('shOpen').textContent = open ? 'Close Schedule History' : 'Schedule History';
+  if (!open) return;
+  const wd = document.getElementById('shWeekday');
+  if (!wd.options.length) {
+    SH_DAYS.forEach((n, i) => wd.add(new Option(n + 's', i)));
+    wd.value = shDay(shBack(1)).getDay();
+  }
+  const di = document.getElementById('shDate');
+  di.min = SH_FIRST;
+  di.max = shBack(0);
+  if (!shPicked.length) shPicked = [shBack(1)];
+  shLoad();
+}
+function shControls() {
+  const days = [];
+  for (let i = 0; i <= 7; i++) days.push(shBack(i));
+  shPicked.forEach(d => { if (!days.includes(d)) days.push(d); });
+  days.sort().reverse();
+  document.getElementById('shChips').replaceChildren(...days.map(d => {
+    const b = document.createElement('button');
+    const on = shPicked.includes(d);
+    b.className = 'sh-chip' + (on ? ' on' : '');
+    b.setAttribute('aria-pressed', on);
+    b.textContent = shLabel(d);
+    b.onclick = () => {
+      if (on) shPicked = shPicked.filter(x => x !== d);
+      else if (!shRoom()) return;
+      else shPicked.push(d);
+      shLoad();
+    };
+    return b;
+  }));
+  document.querySelectorAll('[data-shift]').forEach(b => {
+    b.classList.toggle('on', b.dataset.shift === shShiftSel);
+    b.setAttribute('aria-pressed', b.dataset.shift === shShiftSel);
+  });
+}
+function shRoom() {
+  if (shPicked.length < SH_MAX) return true;
+  shMsg('That is ' + SH_MAX + ' days already. Turn one off first.', true);
+  return false;
+}
+function shAddDate(inp) {
+  const d = inp.value;
+  if (!d) return;
+  if (d < SH_FIRST || d > shBack(0)) {
+    // Also fires half way through typing a year: wait for a usable date.
+    if (d > '2000') shMsg('Pick a date from 4/28/2026 up to today.', true);
+    return;
+  }
+  inp.value = '';
+  if (shPicked.includes(d) || !shRoom()) return;
+  shPicked.push(d);
+  shLoad();
+}
+function shWeekdays() {
+  const want = Number(document.getElementById('shWeekday').value);
+  const n = Number(document.getElementById('shCount').value);
+  const out = [];
+  for (let i = 1; out.length < n && i < 70; i++) {
+    const d = shBack(i);
+    if (d < SH_FIRST) break;
+    if (shDay(d).getDay() === want) out.push(d);
+  }
+  shPicked = out;
+  shLoad();
+}
+function shShift(s) { shShiftSel = s; shLoad(); }
+function shLoad() {
+  shControls();
+  clearTimeout(shTimer);
+  shReqId++;
+  const cards = document.getElementById('shCards');
+  if (!shPicked.length) { cards.replaceChildren(); shMsg('Pick a day above.'); return; }
+  // Keep the old cards, dimmed, so the page does not jump while it loads.
+  cards.classList.add('dim');
+  shMsg('Getting the schedules\u2026 The first look at a day can take up to half a minute.');
+  window.parent.postMessage({ type: 'autonav-schedule-history-request', id: shReqId,
+                              dates: shPicked, shift: shShiftSel }, '*');
+  shTimer = setTimeout(() => { shReqId++; shAnswer({ error: 'AutoNav did not answer. Try again in a minute.' }); }, 120000);
+}
+function shAnswer(d) {
+  clearTimeout(shTimer);
+  const cards = document.getElementById('shCards');
+  cards.classList.remove('dim');
+  if (d.error || !Array.isArray(d.shifts)) {
+    shMsg(d.error || 'AutoNav could not read the schedule history.', true);
+    cards.replaceChildren();
+    return;
+  }
+  shMsg('');
+  cards.replaceChildren(...d.shifts.map(shCard));
+}
+function shEl(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function shNum(value, label) {
+  const box = shEl('div', 'sh-num');
+  box.append(shEl('b', '', value == null ? '\u2013' : value), shEl('span', '', label));
+  return box;
+}
+function shCard(s) {
+  const card = shEl('div', 'card');
+  const d = shDay(s.date);
+  const title = shEl('div', 'sh-title', SH_DAYS[d.getDay()] + ' ' + (d.getMonth() + 1) + '/' + d.getDate() + ' ');
+  title.append(shEl('span', '', (s.shift === 'day' ? 'Day' : 'Night') +
+    (s.state === 'running' ? ' \u00b7 still running' : s.state === 'future' ? ' \u00b7 not started' : '')));
+  card.append(title);
+  if (s.state !== 'future') {
+    const nums = shEl('div', 'sh-nums');
+    nums.append(shNum(s.calls, 'calls reached'), shNum(s.avg_minutes, 'avg minutes to arrive'),
+                shNum(s.batteries, s.batteries == null ? 'batteries: Pulsar did not answer' : 'batteries installed'));
+    card.append(nums);
+  }
+  if (s.status === 'unread') {
+    card.append(shEl('div', 'ls-meta', 'This schedule email was written in a form AutoNav could not read. Here it is as sent:'));
+    card.append(shEl('div', 'pvbody', s.raw_text || ''));
+  } else if (s.status === 'error') {
+    card.append(lsEmpty('AutoNav could not open the schedule mailbox. Try again in a minute.'));
+  } else if (!s.rows.length) {
+    card.append(lsEmpty('No schedule email was found for this shift.'));
+  } else card.append(shTable(s.rows));
+  return card;
+}
+function shTable(rows) {
+  const t = shEl('table', 'ls-table');
+  const hr = t.createTHead().insertRow();
+  ['Name', 'Role', 'Area', 'Shift'].forEach(h => hr.appendChild(shEl('th', '', h)));
+  const tb = t.createTBody();
+  lsSort(rows).sort((a, b) => (b.is_navigator ? 1 : 0) - (a.is_navigator ? 1 : 0)).forEach(r => {
+    const tr = tb.insertRow();
+    if (r.worked === 'no') tr.className = 'gone';
+    const name = tr.insertCell();
+    name.textContent = r.name || '';
+    if (r.on_today === false) name.append(shEl('span', 'sh-new', 'Not on today'));
+    if (r.note) { name.append(document.createElement('br'), shEl('span', 'sh-note', r.note)); }
+    let role = LS_ROLE[r.role] || r.role || '';
+    if (r.is_navigator && r.role !== 'navigator') role = 'Navigator, ' + role;
+    if (r.is_backup_manager && r.role !== 'backup_manager') role += ' (Backup Mgr)';
+    [role, (r.territory || '').split(',').join(', '), lsShift(r)].forEach(v => { tr.insertCell().textContent = v; });
+  });
+  return t;
+}
 
 // ── Availability Update tab ──────────────────────────────────────────────────
 let availType = 'avail';
