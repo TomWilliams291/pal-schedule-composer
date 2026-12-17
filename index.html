@@ -313,6 +313,7 @@ if (window.self !== window.top) document.documentElement.classList.add("embedded
       <div class="rg">
         <label><input type="radio" name="avRole" value="rs" onchange="updAvail()"> RS Tech</label>
         <label><input type="radio" name="avRole" value="jss" onchange="updAvail()"> Jump Start Specialist</label>
+        <label><input type="radio" name="avRole" value="trainee" onchange="updAvail()"> Trainee (no AutoNav calls)</label>
         <label><input type="radio" name="avRole" value="battery_tech" onchange="updAvail()"> Battery Tech</label>
         <label><input type="radio" name="avRole" value="battery_installer" onchange="updAvail()"> Battery Installer</label>
         <label><input type="radio" name="avRole" value="locksmith" onchange="updAvail()"> Locksmith</label>
@@ -362,6 +363,7 @@ if (window.self !== window.top) document.documentElement.classList.add("embedded
         <div class="rg">
           <label><input type="radio" name="addRole" value="rs" checked onchange="addRoleChange();updAvail()"> RS Tech</label>
           <label><input type="radio" name="addRole" value="jss" onchange="addRoleChange();updAvail()"> Jump Start Specialist</label>
+          <label><input type="radio" name="addRole" value="trainee" onchange="addRoleChange();updAvail()"> Trainee (no AutoNav calls)</label>
           <label><input type="radio" name="addRole" value="battery_tech" onchange="addRoleChange();updAvail()"> Battery Tech</label>
           <label><input type="radio" name="addRole" value="battery_installer" onchange="addRoleChange();updAvail()"> Battery Installer</label>
         </div>
@@ -788,7 +790,8 @@ function buildBody(opts) {
   }).join('\n');
   const covers = (t, zone) => (ZONE_EXPAND[t.loc] || []).includes(zone);
   // Jump Start Specialists list under their zone like RS techs; the Monitor
-  // takes their jss role from techs.json (Tech Composer).
+  // takes their jss role from techs.json (Tech Composer).  A trainee is picked
+  // here as a Road Service Tech; the tech roster is what makes them a trainee.
   const ZONED_ROLES = ['Road Service Tech', 'Jump Start Specialist', 'Battery Installer'];
 
   for (const zone of SINGLE_ZONES) {
@@ -957,11 +960,11 @@ document.addEventListener('keydown', e => {
 // is placed with textContent, never as HTML.
 const LS_EMBEDDED = window.self !== window.top;
 const LS_ROLE = {
-  navigator: 'Navigator', rs: 'Road Service', jss: 'Jump Start Specialist',
+  navigator: 'Navigator', rs: 'Road Service', jss: 'Jump Start Specialist', trainee: 'Trainee',
   battery_tech: 'Battery Tech', battery_installer: 'Battery Installer',
   locksmith: 'Locksmith', backup_manager: 'Backup Manager', director: 'Director',
 };
-const LS_ORDER = ['navigator','backup_manager','rs','jss','battery_tech','battery_installer','locksmith'];
+const LS_ORDER = ['navigator','backup_manager','rs','jss','trainee','battery_tech','battery_installer','locksmith'];
 
 function lsTime(hhmm) {
   if (!hhmm) return '';
